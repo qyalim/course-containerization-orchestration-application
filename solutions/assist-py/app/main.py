@@ -20,10 +20,9 @@ logger = logging.getLogger("uvicorn.error")
 OWNER = os.getenv("APP_OWNER", "anonymous")
 SECRET_KEY = os.getenv("APP_SECRET", "default_secret")
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
-CACHE_TTL = int(os.getenv("CACHE_TTL", "300"))
+CACHE_TTL = int(os.getenv("CACHE_TTL", "120"))
 HOSTNAME = socket.gethostname()
-
-redis_client: aioredis.Redis | None = None
+redis_client = aioredis.from_url(REDIS_URL, decode_responses=True)
 
 
 @asynccontextmanager
