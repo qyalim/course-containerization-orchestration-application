@@ -5,7 +5,8 @@ import logging
 import os
 import socket
 
-from fastapi import FastAPI, Depends
+from fastapi import FastAPI, Depends, Response
+from sqlalchemy import text
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 import httpx
@@ -68,16 +69,36 @@ async def root():
         **_meta(),
     }
 
-
 @app.get("/health")
-async def health():
+async def health(response: Response):
+    postgres_ok = False
     redis_ok = False
+
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        postgres_ok = True
+    except Exception:
+        pass
+
     if redis_client:
         try:
             redis_ok = await redis_client.ping()
         except Exception:
             pass
-    return {"status": "healthy", "owner": OWNER, "redis": redis_ok, **_meta()}
+
+    healthy = postgres_ok and redis_ok
+
+    if not healthy:
+        response.status_code = 503
+
+    return {
+        "status": "healthy" if healthy else "unhealthy",
+        "owner": OWNER,
+        "postgres": postgres_ok,
+        "redis": redis_ok,
+        **_meta()
+    }
 
 
 @app.get("/me")

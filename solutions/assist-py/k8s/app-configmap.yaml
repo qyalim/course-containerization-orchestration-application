@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: yamalieva-config
+data:
+  APP_OWNER: "yamalieva"
+  CACHE_TTL: "120"
+  REDIS_URL: "redis://yamalieva-redis:6379/0"
+  POSTGRES_USER: "user_06"
+  POSTGRES_DB: "assistant_06"
+  POSTGRES_HOST: "yamalieva-postgres"
+  POSTGRES_PORT: "5432"

@@ -1,0 +1,19 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: yamalieva-redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: yamalieva-redis
+  template:
+    metadata:
+      labels:
+        app: yamalieva-redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports:
+            - containerPort: 6379
