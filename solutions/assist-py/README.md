@@ -1,3 +1,5 @@
+[![CI](https://github.com/qyalim/course-containerization-orchestration-application/actions/workflows/ci.yml/badge.svg?branch=lab-6)](https://github.com/qyalim/course-containerization-orchestration-application/actions/workflows/ci.yml)
+
 # 🎓 Personal Assistant — учебный проект для практики Docker
 
 Простое FastAPI-приложение, которое используется как основа для лабораторной работы по Docker.
@@ -171,7 +173,7 @@ docker run -d \
   --name yamalieva-postgres \
   --network yamalieva-backend \
   -e POSTGRES_USER=user_06 \
-  -e POSTGRES_PASSWORD=pgpass_06 \
+  -e POSTGRES_PASSWORD=YOUR_POSTGRES_PASSWORD \
   -e POSTGRES_DB=assistant_06 \
   -v yamalieva-pgdata:/var/lib/postgresql/data \
   postgres:15
@@ -185,8 +187,8 @@ docker run -d \
   --network yamalieva-backend \
   -p 8006:8006 \
   -e APP_OWNER=yamalieva \
-  -e APP_SECRET=secret06yamalieva \
-  -e DATABASE_URL="postgresql://user_06:pgpass_06@yamalieva-postgres:5432/assistant_06" \
+  -e APP_SECRET=YOUR_APP_SECRET \
+  -e DATABASE_URL="postgresql://user_06:YOUR_POSTGRES_PASSWORD@yamalieva-postgres:5432/assistant_06" \
   -v $(pwd)/config:/app/config:ro \
   yamalieva-assistant:v3
 ```
@@ -219,6 +221,7 @@ docker run -d \
 
 ```bash
 docker compose up -d --build
+```
 
 ## 🌤 API погоды — важно для пользователей из РФ
 
@@ -243,3 +246,216 @@ docker compose up -d --build
 4. `curl http://localhost:8000/weather/London` — должен вернуть температуру, влажность, ветер
 5. `docker inspect --format='{{.State.Health.Status}}' personal-assistant` — должен вернуть `healthy`
 
+
+## CI/CD и кластер Kubernetes — лабораторная работа №6
+
+Лабораторная работа выполнена самостоятельно на двух виртуальных
+машинах VirtualBox с Ubuntu Server 26.04.1 LTS.
+Для подключения машин использован сетевой мост.
+
+### Конфигурация кластера
+
+| Параметр | Значение |
+|---|---|
+| Студент | Ямалиева Альбина Азатовна |
+| ИСУ | 472706 |
+| Master | yamalieva-master |
+| IP Master | 192.168.0.103 |
+| Worker | yamalieva-worker |
+| IP Worker | 192.168.0.104 |
+| Версия k3s | v1.37.3+k3s1 |
+| NodePort | 30006 |
+| Порт приложения | 8006 |
+| База данных | yamalieva06 |
+| Количество реплик приложения | 4 |
+
+### Архитектура
+
+```mermaid
+flowchart TD
+    G[GitHub: lab-6] --> CI[GitHub Actions]
+    CI --> T[Проверка синтаксиса]
+    T --> B[Сборка Docker-образа]
+    B --> R[GitHub Container Registry]
+    R --> M
+    R --> W
+
+    S[Service: NodePort 30006] --> A1
+    S --> A2
+    S --> A3
+    S --> A4
+
+    subgraph M[Master: 192.168.0.103]
+        A1[FastAPI 1]
+        A2[FastAPI 2]
+        DB[PostgreSQL 15]
+        PVC[PVC local-path]
+        DB --> PVC
+    end
+
+    subgraph W[Worker: 192.168.0.104]
+        A3[FastAPI 3]
+        A4[FastAPI 4]
+        REDIS[Redis]
+    end
+```
+
+Приложение развёрнуто в четырёх экземплярах.
+Для равномерного распределения реплик между узлами
+используется topologySpreadConstraints с maxSkew: 1.
+
+PostgreSQL закреплён за Master с помощью nodeSelector
+и метки role=db. Для хранения данных используется PVC
+со StorageClass local-path.
+
+### Непрерывная интеграция
+
+Workflow находится в файле `.github/workflows/ci.yml`.
+
+При отправке изменений в ветку lab-6 автоматически выполняются:
+
+1. Установка зависимостей Python.
+2. Проверка синтаксиса приложения.
+3. Сборка Docker-образа для AMD64 и ARM64.
+4. Публикация образа в GitHub Container Registry.
+
+Образы получают теги latest и sha-<короткий SHA коммита>.
+
+Для развёртывания используется тег SHA, позволяющий
+зафиксировать конкретную версию приложения.
+
+Успешный запуск CI:
+https://github.com/qyalim/course-containerization-orchestration-application/actions/runs/47669667926
+
+### Развёртывание приложения
+
+Из корня репозитория:
+
+```bash
+cd solutions/assist-py
+cp -n k8s/app-secret.example.yaml k8s/app-secret.yaml
+```
+
+В локальном файле app-secret.yaml необходимо указать
+учебные значения APP_SECRET и POSTGRES_PASSWORD.
+
+Файл с секретами исключён из Git через .gitignore.
+
+Применение манифестов без шаблона Secret:
+
+```bash
+for file in k8s/*.yaml; do
+    case "$file" in
+        *.example.yaml) continue ;;
+    esac
+    kubectl apply -f "$file" || break
+done
+```
+
+Проверка состояния:
+
+```bash
+kubectl get nodes -o wide
+kubectl get pods -o wide
+kubectl get svc
+kubectl get pvc
+```
+
+### Доступ к приложению
+
+```bash
+curl http://192.168.0.103:30006/
+curl http://192.168.0.104:30006/
+curl http://192.168.0.103:30006/health
+```
+
+### Проверка балансировки
+
+```bash
+for i in $(seq 1 10); do
+    curl -s http://192.168.0.104:30006/ |
+        python3 -c "import sys,json; print(json.load(sys.stdin).get('hostname'))"
+done
+```
+
+В эксперименте запросы были обработаны всеми четырьмя
+репликами приложения.
+
+### Rolling Update
+
+Исходный образ приложения версии 3.0:
+
+`ghcr.io/qyalim/course-containerization-orchestration-application:sha-7f00b5b`
+
+Обновление до версии 3.1:
+
+```bash
+kubectl set image deployment/yamalieva-app \
+    app=ghcr.io/qyalim/course-containerization-orchestration-application:sha-6e3abe7
+
+kubectl rollout status deployment/yamalieva-app
+kubectl rollout history deployment/yamalieva-app
+```
+
+### Rollback
+
+```bash
+kubectl rollout undo deployment/yamalieva-app
+kubectl rollout status deployment/yamalieva-app
+```
+
+В ходе эксперимента успешно выполнено обновление
+с версии 3.0 до 3.1 и последующий откат до версии 3.0.
+
+После проверки отката тег образа версии 3.1 был внесён
+в app-deployment.yaml отдельным коммитом.
+Манифест был повторно применён к кластеру.
+
+### Проверка отказоустойчивости
+
+На Worker была остановлена служба:
+
+```bash
+sudo systemctl stop k3s-agent
+```
+
+Worker перешёл в состояние NotReady, при этом Master
+остался в состоянии Ready.
+
+Немедленного переноса подов на Master не наблюдалось.
+Приложение продолжило отвечать на запросы через Master,
+а эндпоинт /health подтвердил доступность PostgreSQL и Redis.
+
+После выполнения команды:
+
+```bash
+sudo systemctl start k3s-agent
+```
+
+Worker вернулся в состояние Ready.
+
+Эксперимент проверяет остановку агента Kubernetes,
+а не полное физическое отключение узла.
+
+### Особенности окружения
+
+При запуске PostgreSQL возникла проблема с AppArmor:
+процесс gosu зависал, а PostgreSQL не проходил readinessProbe.
+
+Причина была выявлена с помощью журналов ядра dmesg.
+В качестве временного решения для учебного окружения
+контейнеру PostgreSQL назначен профиль AppArmor Unconfined.
+
+Это ослабляет изоляцию конкретного контейнера и не является
+рекомендуемой конфигурацией для production.
+
+### Итоговое состояние
+
+- Два узла Kubernetes в состоянии Ready.
+- Четыре работающие реплики FastAPI.
+- PostgreSQL и Redis доступны.
+- Проверены балансировка, кэширование и хранение заметок.
+- Выполнены Rolling Update и Rollback.
+- Проверена реакция кластера на отключение Worker.
+- Состояние манифеста в Git соответствует образу в кластере.
+- Итоговая версия приложения — 3.1.
