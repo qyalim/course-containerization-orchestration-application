@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: yamalieva-app
 spec:
-  replicas: 1
+  replicas: 4
 
   selector:
     matchLabels:
@@ -15,9 +15,17 @@ spec:
         app: yamalieva-app
 
     spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: yamalieva-app
+
       containers:
         - name: app
-          image: yamalieva-assistant:lab5-v2
+          image: ghcr.io/qyalim/course-containerization-orchestration-application:sha-7f00b5b
           imagePullPolicy: IfNotPresent
 
           ports:
